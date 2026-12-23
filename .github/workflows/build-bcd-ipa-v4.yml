@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 350
     env:
       BUNDLE_ID: com.bcd.madeira
-      UPSTREAM_COMMIT: dbd094c100f24241a1aa37f4d45303962160b518
+      UPSTREAM_COMMIT: d64440efcc8e31f4130268ddc466f210dcc0856e
       PRIVATE_REPO: ukafutugo872-boop/nanomuse-bridge-artifacts
       PRIVATE_BRANCH: bcd-build
     steps:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ssig33/bcd-games
-          ref: dbd094c100f24241a1aa37f4d45303962160b518
+          ref: d64440efcc8e31f4130268ddc466f210dcc0856e
           path: bcd-src
           submodules: recursive
           fetch-depth: 1
@@ -35,7 +35,7 @@ jobs:
             ~/.cache/uv
             ~/.cargo/registry
             ~/Library/Caches/Homebrew
-          key: bcd-macos15-${{ hashFiles('bcd-src/Makefile', 'bcd-src/mk/**') }}-dbd094c
+          key: bcd-macos15-${{ hashFiles('bcd-src/Makefile', 'bcd-src/mk/**') }}-d64440e
           restore-keys: bcd-macos15-
       - name: Fetch dylib from private repo
         env: {PRIVATE_REPO_PAT: "${{ secrets.PRIVATE_REPO_PAT }}"}
