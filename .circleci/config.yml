@@ -3,7 +3,7 @@ jobs:
   build-bcd-ipa:
     macos:
       xcode: 16.4.0
-    resource_class: macos.m4pro.medium
+    resource_class: macos.m1.medium.gen2
     environment:
       BUNDLE_ID: com.bcd.madeira
       UPSTREAM_REPO: ssig33/bcd-games
