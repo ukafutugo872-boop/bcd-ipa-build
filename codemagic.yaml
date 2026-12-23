@@ -14,7 +14,7 @@ workflows:
       vars:
         BUNDLE_ID: com.bcd.madeira
         UPSTREAM_REPO: ssig33/bcd-games
-        UPSTREAM_COMMIT: dbd094c100f24241a1aa37f4d45303962160b518
+        UPSTREAM_COMMIT: d64440efcc8e31f4130268ddc466f210dcc0856e
         PRIVATE_REPO: ukafutugo872-boop/nanomuse-bridge-artifacts
         PRIVATE_BRANCH: bcd-build
     cache:
