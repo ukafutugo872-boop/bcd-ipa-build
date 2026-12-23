@@ -1,0 +1,90 @@
+name: Build BCD IPA (macOS)
+on:
+  push:
+    branches: [main, bcd-build]
+    paths: [".github/workflows/build-bcd-ipa-v4.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-bcd-ipa-v4
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 350
+    env:
+      BUNDLE_ID: com.bcd.madeira
+      UPSTREAM_COMMIT: dbd094c100f24241a1aa37f4d45303962160b518
+      PRIVATE_REPO: ukafutugo872-boop/nanomuse-bridge-artifacts
+      PRIVATE_BRANCH: bcd-build
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 1}
+      - uses: actions/checkout@v4
+        with:
+          repository: ssig33/bcd-games
+          ref: dbd094c100f24241a1aa37f4d45303962160b518
+          path: bcd-src
+          submodules: recursive
+          fetch-depth: 1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            bcd-src/build
+            ~/.cache/uv
+            ~/.cargo/registry
+            ~/Library/Caches/Homebrew
+          key: bcd-macos15-${{ hashFiles('bcd-src/Makefile', 'bcd-src/mk/**') }}-dbd094c
+          restore-keys: bcd-macos15-
+      - name: Fetch dylib from private repo
+        env: {PRIVATE_REPO_PAT: "${{ secrets.PRIVATE_REPO_PAT }}"}
+        run: |
+          set -euo pipefail
+          test -n "${PRIVATE_REPO_PAT:-}"
+          mkdir -p "$RUNNER_TEMP/parts"
+          for i in $(seq -w 0 13); do curl -fsSL -H "Authorization: Bearer $PRIVATE_REPO_PAT" -o "$RUNNER_TEMP/parts/dylib.gz.b64.part$i" "https://raw.githubusercontent.com/$PRIVATE_REPO/$PRIVATE_BRANCH/bcd-build/dylib.gz.b64.part$i"; done
+          cat "$RUNNER_TEMP/parts"/dylib.gz.b64.part* | base64 -d > "$RUNNER_TEMP/dylib.gz"
+          echo "330f6f99403f21f43ab615f2b9b26e6da918eeaf75dc7a11c72434920011a6e6  $RUNNER_TEMP/dylib.gz" | shasum -a 256 -c -
+          mkdir -p bcd-src/app/Madeira/d3d12
+          gzip -dc "$RUNNER_TEMP/dylib.gz" > bcd-src/app/Madeira/d3d12/libmetalirconverter.dylib
+          echo "502e2fcd1b88dcf7de3e4f794cb834577db961b4089777bc7bbc30d2fe824179  bcd-src/app/Madeira/d3d12/libmetalirconverter.dylib" | shasum -a 256 -c -
+      - name: Install deps
+        run: |
+          brew update
+          brew install cmake ninja pkg-config meson autoconf automake libtool nasm yasm python@3.12 gnu-sed coreutils
+          command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh; echo "$HOME/.local/bin" >> "$GITHUB_PATH"; }
+          command -v rustup >/dev/null || { curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; }
+      - name: make steps
+        working-directory: bcd-src
+        run: |
+          mkdir -p build/logs
+          make list 2>&1 | tee build/logs/make-list.log
+          make steps 2>&1 | tee build/logs/make-steps.log
+      - name: Archive unsigned BCD.ipa
+        working-directory: bcd-src
+        run: |
+          set -euo pipefail
+          N=$(grep -v '^#' docs/local-build/BUILD-NUMBER | tr -d '[:space:]')
+          mkdir -p build/out build/logs
+          xcodebuild -project app/Madeira.xcodeproj -scheme Madeira -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath build/xcode-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" MADEIRA_BUNDLE_IDENTIFIER="$BUNDLE_ID" MARKETING_VERSION="0.1.$N" CURRENT_PROJECT_VERSION="$N" MADEIRA_COMMIT="$(git rev-parse HEAD)" MADEIRA_BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" archive -archivePath build/out/Madeira.xcarchive > build/logs/archive.log 2>&1 || { tail -n 120 build/logs/archive.log; exit 1; }
+          mkdir -p build/out/ipa/Payload
+          ditto build/out/Madeira.xcarchive/Products/Applications/Madeira.app build/out/ipa/Payload/Madeira.app
+          (cd build/out/ipa && zip -qry ../BCD.ipa Payload)
+          python3 tools/build-spatial-audio.py --ipa build/out/BCD.ipa || true
+          ls -lh build/out/BCD.ipa; shasum -a 256 build/out/BCD.ipa
+          unzip -l build/out/BCD.ipa | grep -q "Payload/Madeira.app/Info.plist"
+      - name: Publish release
+        if: success()
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          TAG="bcd-ipa-${{ github.run_id }}"
+          gh release create "$TAG" bcd-src/build/out/BCD.ipa --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "BCD IPA ${{ github.run_id }}" --notes "Unsigned BCD.ipa com.bcd.madeira"
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with: {name: BCD-build-logs, path: bcd-src/build/logs/, retention-days: 7}
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with: {name: BCD-ipa-output, path: bcd-src/build/out/*.ipa, retention-days: 7}
