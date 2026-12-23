@@ -78,7 +78,7 @@ workflows:
           set -o pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           cd bcd-src
-          mkdir -p build/logs
+          mkdir -p build/obj build/logs
           make list 2>&1 | tee build/logs/make-list.log
 
       - name: Run BCD build steps (all 52)
@@ -86,7 +86,7 @@ workflows:
           set -o pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           cd bcd-src
-          mkdir -p build/logs
+          mkdir -p build/obj build/logs
           make steps 2>&1 | tee build/logs/make-steps.log
 
       - name: Archive unsigned BCD.ipa
