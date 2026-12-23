@@ -1,7 +1,7 @@
 workflows:
   build-bcd-ipa:
     name: Build BCD IPA (macOS)
-    max_build_duration: 350
+    max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
       # Create an encrypted variable group named "bcd_secrets" in the
