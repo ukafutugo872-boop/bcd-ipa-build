@@ -1,0 +1,76 @@
+version: 2.1
+jobs:
+  build-bcd-ipa:
+    macos:
+      xcode: 16.4.0
+    resource_class: macos.m4pro.medium
+    environment:
+      BUNDLE_ID: com.bcd.madeira
+      UPSTREAM_REPO: ssig33/bcd-games
+      UPSTREAM_COMMIT: dbd094c100f24241a1aa37f4d45303962160b518
+      PRIVATE_REPO: ukafutugo872-boop/nanomuse-bridge-artifacts
+      PRIVATE_BRANCH: bcd-build
+      # PRIVATE_REPO_PAT: set as project environment variable in CircleCI UI
+    steps:
+      - checkout
+      - run:
+          name: Checkout upstream pinned
+          command: |
+            set -euo pipefail
+            rm -rf bcd-src
+            git clone --filter=blob:none "https://github.com/$UPSTREAM_REPO.git" bcd-src
+            git -C bcd-src checkout "$UPSTREAM_COMMIT"
+            git -C bcd-src submodule update --init --recursive --depth 1
+      - run:
+          name: Fetch dylib from private repo
+          command: |
+            set -euo pipefail
+            test -n "${PRIVATE_REPO_PAT:-}"
+            PARTS_DIR="$(mktemp -d)"
+            for i in $(seq -w 0 13); do
+              curl -fsSL -H "Authorization: Bearer $PRIVATE_REPO_PAT" -o "$PARTS_DIR/dylib.gz.b64.part$i" "https://raw.githubusercontent.com/$PRIVATE_REPO/$PRIVATE_BRANCH/bcd-build/dylib.gz.b64.part$i"
+            done
+            cat "$PARTS_DIR"/dylib.gz.b64.part* | base64 -d > "$PARTS_DIR/dylib.gz"
+            echo "330f6f99403f21f43ab615f2b9b26e6da918eeaf75dc7a11c72434920011a6e6  $PARTS_DIR/dylib.gz" | shasum -a 256 -c -
+            mkdir -p bcd-src/app/Madeira/d3d12
+            gzip -dc "$PARTS_DIR/dylib.gz" > bcd-src/app/Madeira/d3d12/libmetalirconverter.dylib
+            echo "502e2fcd1b88dcf7de3e4f794cb834577db961b4089777bc7bbc30d2fe824179  bcd-src/app/Madeira/d3d12/libmetalirconverter.dylib" | shasum -a 256 -c -
+      - run:
+          name: Install deps
+          command: |
+            brew update
+            brew install cmake ninja pkg-config meson autoconf automake libtool nasm yasm python@3.12 gnu-sed coreutils
+            command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+            command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            xcodebuild -version; uname -a
+      - run:
+          name: make steps
+          no_output_timeout: 3h
+          command: |
+            export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+            cd bcd-src; mkdir -p build/logs
+            make list 2>&1 | tee build/logs/make-list.log
+            make steps 2>&1 | tee build/logs/make-steps.log
+      - run:
+          name: Archive unsigned BCD.ipa
+          command: |
+            set -euo pipefail
+            export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+            cd bcd-src
+            N=$(grep -v '^#' docs/local-build/BUILD-NUMBER | tr -d '[:space:]')
+            mkdir -p build/out build/logs
+            xcodebuild -project app/Madeira.xcodeproj -scheme Madeira -sdk iphoneos -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath build/xcode-derived CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" MADEIRA_BUNDLE_IDENTIFIER="$BUNDLE_ID" MARKETING_VERSION="0.1.$N" CURRENT_PROJECT_VERSION="$N" MADEIRA_COMMIT="$(git rev-parse HEAD)" MADEIRA_BUILT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" archive -archivePath build/out/Madeira.xcarchive > build/logs/archive.log 2>&1 || { tail -n 120 build/logs/archive.log; exit 1; }
+            mkdir -p build/out/ipa/Payload
+            ditto build/out/Madeira.xcarchive/Products/Applications/Madeira.app build/out/ipa/Payload/Madeira.app
+            (cd build/out/ipa && zip -qry ../BCD.ipa Payload)
+            python3 tools/build-spatial-audio.py --ipa build/out/BCD.ipa || true
+            ls -lh build/out/BCD.ipa; shasum -a 256 build/out/BCD.ipa
+            unzip -l build/out/BCD.ipa | grep -q "Payload/Madeira.app/Info.plist"
+      - store_artifacts:
+          path: bcd-src/build/out/BCD.ipa
+      - store_artifacts:
+          path: bcd-src/build/logs
+workflows:
+  build:
+    jobs:
+      - build-bcd-ipa
